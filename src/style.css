@@ -1,0 +1,153 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #0d1612;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#pond-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+#celestial-badge {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 12;
+  padding: clamp(5px, 0.45vw, 7px) clamp(11px, 0.75vw, 14px);
+  border-radius: 999px;
+  background: rgba(10, 16, 24, 0.64);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 245, 215, 0.28);
+  color: rgba(255, 248, 232, 0.94);
+  font-size: clamp(12px, 0.72vw, 14px);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+#celestial-badge.visible {
+  opacity: 1;
+}
+
+#touch-mode-toggle {
+  display: none;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 14;
+  min-height: 42px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(14, 24, 20, 0.74);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(185, 224, 198, 0.28);
+  color: #edf4ee;
+  font-size: clamp(12.5px, 1.15vw, 14px);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+}
+
+#touch-mode-toggle.wave-mode {
+  background: rgba(24, 72, 62, 0.86);
+  border-color: rgba(169, 230, 205, 0.55);
+  color: #ffffff;
+}
+
+body.is-touch-device #touch-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#interaction-hint {
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 10;
+  max-width: calc(100vw - 36px);
+  padding: clamp(7px, 0.5vw, 9px) clamp(12px, 0.9vw, 17px);
+  border-radius: 999px;
+  background: rgba(12, 20, 17, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(240, 244, 238, 0.84);
+  font-size: clamp(11.5px, 0.74vw, 14px);
+  font-weight: 400;
+  letter-spacing: 0.015em;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+body.is-touch-device #interaction-hint {
+  max-width: calc(100vw - 184px);
+  font-size: clamp(11.5px, 1.05vw, 13.5px);
+  padding: 7px 12px;
+  border-radius: 14px;
+  line-height: 1.3;
+}
+
+.lil-gui.root {
+  --width: clamp(256px, 16.2vw, 316px);
+  --font-size: clamp(11.5px, 0.68vw, 13px);
+  --input-font-size: clamp(11.5px, 0.68vw, 13px);
+  --widget-height: clamp(21px, 1.3vw, 25px);
+  --background-color: rgba(14, 22, 19, 0.78);
+  --text-color: #e6ebe4;
+  --title-background-color: rgba(20, 31, 27, 0.88);
+  --title-text-color: #eef3ec;
+  --widget-color: rgba(58, 79, 68, 0.6);
+  --hover-color: rgba(74, 102, 87, 0.75);
+  --focus-color: rgba(88, 122, 104, 0.9);
+  --number-color: #a9d6b8;
+  --string-color: #e0c896;
+  top: max(0px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+}
+
+.lil-gui.root > .children {
+  max-height: calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+body.is-touch-device .lil-gui.root {
+  --width: clamp(248px, 64vw, 316px);
+  --widget-height: 28px;
+  --font-size: 13px;
+  --input-font-size: 13px;
+}
