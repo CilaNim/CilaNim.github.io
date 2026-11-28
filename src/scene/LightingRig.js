@@ -10,14 +10,51 @@ export const PRESET_HOURS = {
   Ночь: 23.5
 };
 
+const TWO_PI = Math.PI * 2;
+
+export function computeSunBodyDir(hour, out = new THREE.Vector3()) {
+  const h = ((Number(hour) || 0) % 24 + 24) % 24;
+  // Smooth, monotonic 24h orbital curve centered on 12:30 zenith; +/-PI/2 aligns to 05:30 East and 19:30 West
+  const phase0 = ((h - 12.5) / 24.0) * TWO_PI;
+  const theta = phase0 - 0.271 * Math.sin(phase0);
+  const c = Math.cos(theta);
+  const x = -0.46 * Math.sin(theta);
+  const y = 0.055 + 0.1725 * c + 0.1225 * c * c;
+  const z = -Math.sqrt(Math.max(0.60, 1.0 - x * x - y * y));
+  return out.set(x, y, z).normalize();
+}
+
+export function computeMoonDir(hour, out = new THREE.Vector3()) {
+  const h = ((Number(hour) || 0) % 24 + 24) % 24;
+  // Smooth, monotonic offset 24h orbital curve centered on 00:00 midnight zenith; +/-PI/2 aligns to 17:30 East and 06:30 West
+  const phase0 = (h / 24.0) * TWO_PI;
+  const theta = phase0 - 0.132 * Math.sin(phase0);
+  const c = Math.cos(theta);
+  const x = -0.44 * Math.sin(theta);
+  const y = 0.120 + 0.120 * c + 0.060 * c * c;
+  const z = -Math.sqrt(Math.max(0.60, 1.0 - x * x - y * y));
+  return out.set(x, y, z).normalize();
+}
+
+function computeSceneLightDir(sunBodyDir, moonDir, nightFactor, out = new THREE.Vector3()) {
+  const tRaw = Math.max(0, Math.min(1, (nightFactor - 0.18) / 0.67));
+  const blend = tRaw * tRaw * (3 - 2 * tRaw);
+  return out.lerpVectors(sunBodyDir, moonDir, blend).normalize();
+}
+
 const TIME_PRESETS = {
   Утро: {
-    sunDir: new THREE.Vector3(-0.22, 0.165, -0.96).normalize(),
-    moonDir: new THREE.Vector3(0.20, 0.16, -0.965).normalize(),
+    sunBodyDir: computeSunBodyDir(PRESET_HOURS.Утро),
+    moonDir: computeMoonDir(PRESET_HOURS.Утро),
+    sunDir: computeSceneLightDir(
+      computeSunBodyDir(PRESET_HOURS.Утро),
+      computeMoonDir(PRESET_HOURS.Утро),
+      0.0
+    ),
     sunColor: new THREE.Color(0xffecd0),
     sunIntensity: 2.75,
     sunVisibility: 1.0,
-    moonVisibility: 0.58,
+    moonVisibility: 0.52,
     nightFactor: 0.0,
     hemiSky: new THREE.Color(0xb8d4e8),
     hemiGround: new THREE.Color(0x3a4a30),
@@ -34,8 +71,13 @@ const TIME_PRESETS = {
     exposure: 1.02
   },
   Полдень: {
-    sunDir: new THREE.Vector3(0.08, 0.28, -0.956).normalize(),
-    moonDir: new THREE.Vector3(-0.24, 0.165, -0.956).normalize(),
+    sunBodyDir: computeSunBodyDir(PRESET_HOURS.Полдень),
+    moonDir: computeMoonDir(PRESET_HOURS.Полдень),
+    sunDir: computeSceneLightDir(
+      computeSunBodyDir(PRESET_HOURS.Полдень),
+      computeMoonDir(PRESET_HOURS.Полдень),
+      0.0
+    ),
     sunColor: new THREE.Color(0xfff9ee),
     sunIntensity: 3.15,
     sunVisibility: 1.0,
@@ -56,12 +98,17 @@ const TIME_PRESETS = {
     exposure: 1.0
   },
   Закат: {
-    sunDir: new THREE.Vector3(-0.25, 0.135, -0.958).normalize(),
-    moonDir: new THREE.Vector3(0.22, 0.165, -0.961).normalize(),
+    sunBodyDir: computeSunBodyDir(PRESET_HOURS.Закат),
+    moonDir: computeMoonDir(PRESET_HOURS.Закат),
+    sunDir: computeSceneLightDir(
+      computeSunBodyDir(PRESET_HOURS.Закат),
+      computeMoonDir(PRESET_HOURS.Закат),
+      0.15
+    ),
     sunColor: new THREE.Color(0xff9e5c),
     sunIntensity: 2.55,
     sunVisibility: 1.0,
-    moonVisibility: 0.74,
+    moonVisibility: 0.78,
     nightFactor: 0.15,
     hemiSky: new THREE.Color(0x9b89b2),
     hemiGround: new THREE.Color(0x2a3122),
@@ -78,8 +125,13 @@ const TIME_PRESETS = {
     exposure: 1.05
   },
   Ночь: {
-    sunDir: new THREE.Vector3(0.14, 0.165, -0.976).normalize(),
-    moonDir: new THREE.Vector3(0.14, 0.165, -0.976).normalize(),
+    sunBodyDir: computeSunBodyDir(PRESET_HOURS.Ночь),
+    moonDir: computeMoonDir(PRESET_HOURS.Ночь),
+    sunDir: computeSceneLightDir(
+      computeSunBodyDir(PRESET_HOURS.Ночь),
+      computeMoonDir(PRESET_HOURS.Ночь),
+      1.0
+    ),
     sunColor: new THREE.Color(0xa6c0f0),
     sunIntensity: 0.96,
     sunVisibility: 0.0,
@@ -105,35 +157,56 @@ const TIME_PRESETS = {
 const HOUR_KEYFRAMES = [
   { hour: 0.0, state: TIME_PRESETS.Ночь },
   {
-    hour: 4.5,
+    hour: 4.4,
     state: {
       ...TIME_PRESETS.Ночь,
-      sunDir: new THREE.Vector3(-0.24, 0.11, -0.964).normalize(),
-      moonDir: new THREE.Vector3(0.18, 0.155, -0.971).normalize(),
-      nightFactor: 0.94
+      sunVisibility: 0.0,
+      moonVisibility: 0.95,
+      nightFactor: 0.95,
+      skyZenith: new THREE.Color(0x080f22),
+      skyHorizon: new THREE.Color(0x202d4c)
     }
   },
   {
-    hour: 6.0,
+    hour: 5.5,
     state: {
-      sunDir: new THREE.Vector3(-0.28, 0.095, -0.955).normalize(),
-      moonDir: new THREE.Vector3(0.22, 0.145, -0.964).normalize(),
-      sunColor: new THREE.Color(0xffb47e),
-      sunIntensity: 1.55,
-      sunVisibility: 0.68,
-      moonVisibility: 0.82,
-      nightFactor: 0.42,
-      hemiSky: new THREE.Color(0x7c86ad),
-      hemiGround: new THREE.Color(0x222c20),
-      hemiIntensity: 0.62,
-      skyZenith: new THREE.Color(0x253864),
-      skyHorizon: new THREE.Color(0xdc9b82),
-      sunHalo: new THREE.Color(0xffc38c),
-      deepWater: new THREE.Color(0x071f24),
-      shallowWater: new THREE.Color(0x183c3b),
-      fogColor: new THREE.Color(0xa6948c),
+      sunColor: new THREE.Color(0xff9c70),
+      sunIntensity: 1.32,
+      sunVisibility: 0.55,
+      moonVisibility: 0.86,
+      nightFactor: 0.55,
+      hemiSky: new THREE.Color(0x6d7aa6),
+      hemiGround: new THREE.Color(0x1f281d),
+      hemiIntensity: 0.58,
+      skyZenith: new THREE.Color(0x1f315e),
+      skyHorizon: new THREE.Color(0xe09380),
+      sunHalo: new THREE.Color(0xffb684),
+      deepWater: new THREE.Color(0x061b21),
+      shallowWater: new THREE.Color(0x153536),
+      fogColor: new THREE.Color(0x9a8986),
       fogDensity: 0.011,
-      exposure: 1.04
+      exposure: 1.05
+    }
+  },
+  {
+    hour: 6.4,
+    state: {
+      sunColor: new THREE.Color(0xffc388),
+      sunIntensity: 1.98,
+      sunVisibility: 0.92,
+      moonVisibility: 0.72,
+      nightFactor: 0.16,
+      hemiSky: new THREE.Color(0x96a8c8),
+      hemiGround: new THREE.Color(0x2e3b27),
+      hemiIntensity: 0.72,
+      skyZenith: new THREE.Color(0x365b92),
+      skyHorizon: new THREE.Color(0xe4b898),
+      sunHalo: new THREE.Color(0xffcf94),
+      deepWater: new THREE.Color(0x082427),
+      shallowWater: new THREE.Color(0x1a4440),
+      fogColor: new THREE.Color(0xbbb2a4),
+      fogDensity: 0.0105,
+      exposure: 1.03
     }
   },
   { hour: 8.5, state: TIME_PRESETS.Утро },
@@ -142,8 +215,6 @@ const HOUR_KEYFRAMES = [
     hour: 16.8,
     state: {
       ...TIME_PRESETS.Полдень,
-      sunDir: new THREE.Vector3(0.20, 0.21, -0.957).normalize(),
-      moonDir: new THREE.Vector3(-0.20, 0.155, -0.967).normalize(),
       sunColor: new THREE.Color(0xffe5b8),
       sunIntensity: 2.85,
       moonVisibility: 0.48,
@@ -151,28 +222,68 @@ const HOUR_KEYFRAMES = [
       skyHorizon: new THREE.Color(0xdccbb2)
     }
   },
+  {
+    hour: 18.3,
+    state: {
+      sunColor: new THREE.Color(0xffbe80),
+      sunIntensity: 2.68,
+      sunVisibility: 1.0,
+      moonVisibility: 0.62,
+      nightFactor: 0.05,
+      hemiSky: new THREE.Color(0xa69cc0),
+      hemiGround: new THREE.Color(0x333b28),
+      hemiIntensity: 0.78,
+      skyZenith: new THREE.Color(0x385891),
+      skyHorizon: new THREE.Color(0xebae84),
+      sunHalo: new THREE.Color(0xffcc88),
+      deepWater: new THREE.Color(0x092427),
+      shallowWater: new THREE.Color(0x1d4742),
+      fogColor: new THREE.Color(0xc4a48f),
+      fogDensity: 0.0105,
+      exposure: 1.04
+    }
+  },
   { hour: 19.25, state: TIME_PRESETS.Закат },
   {
-    hour: 21.0,
+    hour: 20.1,
     state: {
-      sunDir: new THREE.Vector3(-0.26, 0.08, -0.962).normalize(),
-      moonDir: new THREE.Vector3(0.16, 0.165, -0.973).normalize(),
-      sunColor: new THREE.Color(0x96a8db),
-      sunIntensity: 1.08,
-      sunVisibility: 0.12,
-      moonVisibility: 0.96,
-      nightFactor: 0.82,
-      hemiSky: new THREE.Color(0x30416b),
-      hemiGround: new THREE.Color(0x121915),
-      hemiIntensity: 0.48,
-      skyZenith: new THREE.Color(0x0b1224),
-      skyHorizon: new THREE.Color(0x3a3754),
-      sunHalo: new THREE.Color(0x9ca4d8),
-      deepWater: new THREE.Color(0x041016),
-      shallowWater: new THREE.Color(0x0d2630),
-      fogColor: new THREE.Color(0x1b2338),
-      fogDensity: 0.012,
+      sunColor: new THREE.Color(0xa0a9da),
+      sunIntensity: 1.15,
+      sunVisibility: 0.34,
+      moonVisibility: 0.90,
+      nightFactor: 0.56,
+      hemiSky: new THREE.Color(0x485680),
+      hemiGround: new THREE.Color(0x181f1a),
+      hemiIntensity: 0.54,
+      skyZenith: new THREE.Color(0x162247),
+      skyHorizon: new THREE.Color(0x7c5468),
+      sunHalo: new THREE.Color(0xc28a8c),
+      deepWater: new THREE.Color(0x05141b),
+      shallowWater: new THREE.Color(0x112d35),
+      fogColor: new THREE.Color(0x3a364a),
+      fogDensity: 0.0115,
       exposure: 1.07
+    }
+  },
+  {
+    hour: 21.2,
+    state: {
+      sunColor: new THREE.Color(0xa2b8eb),
+      sunIntensity: 0.98,
+      sunVisibility: 0.0,
+      moonVisibility: 0.97,
+      nightFactor: 0.88,
+      hemiSky: new THREE.Color(0x283a64),
+      hemiGround: new THREE.Color(0x101714),
+      hemiIntensity: 0.46,
+      skyZenith: new THREE.Color(0x080f20),
+      skyHorizon: new THREE.Color(0x242c49),
+      sunHalo: new THREE.Color(0x90a8dc),
+      deepWater: new THREE.Color(0x030e14),
+      shallowWater: new THREE.Color(0x0b232d),
+      fogColor: new THREE.Color(0x151f33),
+      fogDensity: 0.012,
+      exposure: 1.08
     }
   },
   { hour: 23.5, state: TIME_PRESETS.Ночь },
@@ -286,59 +397,134 @@ void main() {
   vec3 d = normalize(vWorldDir);
   float elev = clamp(d.y, -0.2, 1.0);
 
-  // Atmospheric gradient
-  float horizonMix = pow(1.0 - clamp(elev, 0.0, 1.0), 2.2);
+  // Atmospheric Rayleigh / Mie horizon gradient
+  float absElev = clamp(elev, 0.0, 1.0);
+  float horizonMix = pow(1.0 - absElev, 2.05);
+  float mieHorizon = pow(1.0 - absElev, 6.2);
   vec3 sky = mix(uSkyZenith, uSkyHorizon, horizonMix);
 
-  // Night starfield above horizon
-  if (uNightFactor > 0.05 && elev > 0.02) {
-    vec3 starCell = floor(d * 240.0);
+  vec3 sDir = normalize(uSunDir);
+  vec3 mDir = normalize(uMoonDir);
+  float sunCos = max(dot(d, sDir), 0.0);
+  float moonCos = max(dot(d, mDir), 0.0);
+
+  // Golden & rose dawn/sunset scattering belts near the horizon
+  float sunLow = uSunVisibility * (1.0 - smoothstep(0.05, 0.28, sDir.y));
+  if (sunLow > 0.01 && elev > -0.05) {
+    float goldBand = pow(sunCos, 2.4) * mieHorizon;
+    float roseBand = pow(1.0 - absElev, 3.4) * smoothstep(0.0, 0.18, absElev + 0.02) * (0.42 + 0.58 * sunCos);
+    sky += vec3(1.0, 0.56, 0.24) * goldBand * sunLow * 0.62;
+    sky += vec3(0.78, 0.34, 0.48) * roseBand * sunLow * 0.34;
+  }
+
+  // Subtle cool lunar horizon mist at night
+  if (uNightFactor > 0.02 && elev > -0.02) {
+    sky += vec3(0.28, 0.42, 0.72) * pow(moonCos, 3.0) * mieHorizon * uNightFactor * 0.24;
+  }
+
+  // Night starfield, varied stellar magnitudes, scintillation & subtle Milky Way stardust
+  if (uNightFactor > 0.03 && elev > 0.015) {
+    float starElevMask = smoothstep(0.015, 0.20, elev);
+
+    // Subtle tilted Milky Way band across the northern sky
+    vec3 mwAxis = normalize(vec3(0.54, 0.60, -0.58));
+    float galacticPlane = exp(-pow(dot(d, mwAxis) * 3.8, 2.0));
+    float mwCloud = fbm3(d * 3.1 - vec3(1.0, 0.5, 2.2));
+    float mwDust = fbm3(d * 6.4 + vec3(2.1, -1.3, 0.8));
+    float mwIntensity = galacticPlane * smoothstep(0.26, 0.74, mwCloud) * (0.45 + 0.55 * smoothstep(0.24, 0.76, mwDust));
+    sky += vec3(0.20, 0.26, 0.46) * mwIntensity * 0.38 * uNightFactor * starElevMask;
+
+    // Tier 1: brighter varied-magnitude chromatic stars
+    vec3 starCell = floor(d * 225.0);
     float sRnd = hash31(starCell);
-    if (sRnd > 0.992) {
+    if (sRnd > 0.9905) {
       vec3 cellCenter = normalize(starCell + 0.5);
-      float angularDist = length(d - cellCenter) * 240.0;
-      float starPin = smoothstep(0.45, 0.05, angularDist);
-      float twinkle = 0.72 + 0.28 * sin(uTime * 2.2 + sRnd * 90.0);
-      vec3 starCol = mix(vec3(0.78, 0.86, 1.0), vec3(1.0, 0.92, 0.8), fract(sRnd * 73.1));
-      sky += starCol * starPin * twinkle * uNightFactor * smoothstep(0.02, 0.22, elev) * 1.45;
+      float angularDist = length(d - cellCenter) * 225.0;
+      float starPin = smoothstep(0.46, 0.04, angularDist);
+      float mag = 0.55 + 1.15 * pow(fract(sRnd * 137.3), 1.5);
+      float twinkle = 0.70 + 0.30 * sin(uTime * (2.0 + fract(sRnd * 19.7) * 2.8) + sRnd * 120.0);
+      float temp = fract(sRnd * 73.1);
+      vec3 starCol = mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.86, 0.70), temp);
+      sky += starCol * starPin * mag * twinkle * uNightFactor * starElevMask * 1.35;
+    }
+
+    // Tier 2: fine faint pinpoint stardust (denser along Milky Way)
+    vec3 faintCell = floor(d * 380.0);
+    float fRnd = hash31(faintCell + 19.3);
+    float fThresh = mix(0.992, 0.980, galacticPlane);
+    if (fRnd > fThresh) {
+      vec3 fCenter = normalize(faintCell + 0.5);
+      float fDist = length(d - fCenter) * 380.0;
+      float fPin = smoothstep(0.42, 0.05, fDist);
+      float fTwinkle = 0.78 + 0.22 * sin(uTime * 1.7 + fRnd * 85.0);
+      sky += vec3(0.84, 0.90, 1.0) * fPin * fTwinkle * uNightFactor * starElevMask * 0.55;
     }
   }
 
-  // Soft wispy high clouds
-  if (elev > 0.02) {
-    vec2 cloudUv = d.xz / (elev + 0.22) * 0.65;
-    float cloudNoise = fbm3(vec3(cloudUv + vec2(uTime * 0.004, 0.0), 1.2));
-    float cloudMask = smoothstep(0.54, 0.84, cloudNoise) * smoothstep(0.02, 0.24, elev);
-    float sunGlow = max(dot(d, normalize(uSunDir)), 0.0);
-    vec3 cloudColor = mix(uSkyHorizon * 1.05, uSunHalo * 1.15, pow(sunGlow, 3.0) * 0.55);
-    sky = mix(sky, cloudColor, cloudMask * mix(0.36, 0.14, uNightFactor));
+  // Multi-layered 3D wispy cumulus & cirrus clouds tinted by Sun & Moon light
+  if (elev > 0.015) {
+    vec2 skyPlaneUv = d.xz / (elev + 0.20);
+    float cloudElevMask = smoothstep(0.015, 0.18, elev);
+
+    // High feathery cirrus streaks
+    vec2 cirrusBase = skyPlaneUv * vec2(0.46, 1.15) + vec2(uTime * 0.0028, uTime * 0.0009);
+    float cirrusWarp = fbm3(vec3(cirrusBase * 1.35, 3.7));
+    float cirrusNoise = fbm3(vec3(cirrusBase + cirrusWarp * 0.45, 5.1));
+    float cirrusMask = smoothstep(0.56, 0.86, cirrusNoise) * cloudElevMask;
+
+    // Sculpted mid-level wispy cumulus puffs with directional sun/moon lighting
+    vec2 cumUv = skyPlaneUv * 0.68 + vec2(uTime * 0.0046, -uTime * 0.0014);
+    float cumDensity = fbm3(vec3(cumUv, 1.2));
+    float cumLitSample = fbm3(vec3(cumUv + sDir.xz * 0.085, 1.2));
+    float cumMask = smoothstep(0.51, 0.82, cumDensity) * cloudElevMask;
+    float cumEdgeLight = clamp((cumDensity - cumLitSample) * 2.8 + 0.52, 0.15, 1.0);
+
+    vec3 dayCloudShadow = mix(uSkyZenith, uSkyHorizon, 0.64);
+    vec3 dayCloudLit = mix(uSkyHorizon * 1.08, uSunHalo * 1.18, 0.35 + 0.55 * pow(sunCos, 3.0) * uSunVisibility);
+    vec3 cumColor = mix(dayCloudShadow, dayCloudLit, cumEdgeLight);
+
+    // Lunar silver rim lighting on clouds at night
+    vec3 nightCloudRim = vec3(0.36, 0.48, 0.74) * (0.25 + 0.85 * pow(moonCos, 4.0)) * uMoonVisibility;
+    cumColor = mix(cumColor, mix(uSkyHorizon * 0.85, nightCloudRim, 0.62), uNightFactor);
+
+    vec3 cirrusColor = mix(dayCloudLit, nightCloudRim * 1.15 + uSkyHorizon * 0.45, uNightFactor);
+    sky = mix(sky, cirrusColor, cirrusMask * mix(0.24, 0.10, uNightFactor));
+    sky = mix(sky, cumColor, cumMask * mix(0.40, 0.16, uNightFactor));
   }
 
-  // Visible Sun disc + Mie atmospheric corona
+  // Visible Sun disc (crisp limb darkening + Mie corona)
   if (uSunVisibility > 0.01) {
-    vec3 sDir = normalize(uSunDir);
-    float sunCos = max(dot(d, sDir), 0.0);
     float sunAngle = acos(clamp(sunCos, -1.0, 1.0));
-    float hoverBoost = 1.0 + uSunHover * 0.42;
+    float hoverBoost = 1.0 + uSunHover * 0.44;
+    float horizonExtinct = smoothstep(-0.025, 0.045, d.y);
 
-    sky += uSunHalo * pow(sunCos, 6.0) * 0.34 * uSunVisibility;
-    sky += uSunHalo * pow(sunCos, 48.0) * 0.65 * hoverBoost * uSunVisibility;
+    sky += uSunHalo * pow(sunCos, 5.5) * 0.32 * uSunVisibility;
+    sky += uSunHalo * pow(sunCos, 42.0) * 0.62 * hoverBoost * uSunVisibility;
 
-    float sunDisc = 1.0 - smoothstep(0.024, 0.032, sunAngle);
-    float sunCorona = exp(-sunAngle * 24.0) * (0.9 + uSunHover * 0.75);
-    sky += uSunHalo * (sunDisc * 4.2 + sunCorona * 0.85) * uSunVisibility;
+    // Subtle 6-ray optical corona shimmer around solar limb
+    vec3 sRight = normalize(cross(vec3(0.0, 1.0, 0.0), sDir));
+    vec3 sUp = cross(sDir, sRight);
+    vec2 sunLocal = vec2(dot(d, sRight), dot(d, sUp));
+    float rayAngle = atan(sunLocal.y, sunLocal.x);
+    float coronaRays = 0.88 + 0.12 * cos(rayAngle * 6.0 + uTime * 0.25);
+
+    float sunR = sunAngle / 0.028;
+    float sunDisc = (1.0 - smoothstep(0.90, 1.04, sunR)) * horizonExtinct;
+    float limbDark = pow(max(0.0, 1.0 - min(sunR, 1.0) * min(sunR, 1.0)), 0.35);
+    vec3 solarCore = mix(uSunHalo * 3.6, vec3(4.9, 4.5, 3.8), limbDark);
+    float sunCorona = exp(-sunAngle * 22.0) * (0.90 + uSunHover * 0.78) * coronaRays;
+    sky += (solarCore * sunDisc + uSunHalo * sunCorona * 0.88) * uSunVisibility;
   }
 
-  // Visible Textured Moon disc (lunar Maria craters + silver aura)
+  // Visible Textured Moon disc (cratered Maria, sunlit rim/terminator phase gradient, silver halo)
   if (uMoonVisibility > 0.01) {
-    vec3 mDir = normalize(uMoonDir);
-    float moonCos = max(dot(d, mDir), 0.0);
     float moonAngle = acos(clamp(moonCos, -1.0, 1.0));
-    float hoverBoost = 1.0 + uMoonHover * 0.48;
+    float hoverBoost = 1.0 + uMoonHover * 0.50;
 
-    float moonRadius = 0.036;
-    float moonGlow = exp(-moonAngle * 18.0) * (0.28 + 0.52 * uNightFactor) * hoverBoost;
-    sky += vec3(0.65, 0.78, 1.0) * moonGlow * uMoonVisibility;
+    float moonRadius = 0.037;
+    float moonOuterHalo = exp(-moonAngle * 14.0) * (0.24 + 0.48 * uNightFactor);
+    float moonInnerAureole = exp(-moonAngle * 42.0) * (0.26 + 0.44 * uNightFactor);
+    sky += vec3(0.68, 0.80, 1.0) * (moonOuterHalo + moonInnerAureole) * hoverBoost * uMoonVisibility;
 
     if (moonAngle < moonRadius * 1.15) {
       vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), mDir));
@@ -350,13 +536,29 @@ void main() {
       float zSphere = sqrt(max(0.0, 1.0 - r2));
       vec3 lunarNormal = normalize(vec3(discXY.x, discXY.y, zSphere));
 
-      float maria = fbm3(lunarNormal * 2.8 + vec3(1.4, -0.8, 2.1));
-      float craters = fbm3(lunarNormal * 9.5 + vec3(-2.2, 3.1, 0.7));
-      vec3 lunarBase = mix(vec3(0.62, 0.66, 0.73), vec3(0.94, 0.96, 1.0), smoothstep(0.36, 0.72, maria));
-      lunarBase *= 0.84 + 0.24 * craters;
+      // Multi-scale lunar seas (Maria), bright highlands, and crisp impact crater rims
+      float maria = fbm3(lunarNormal * 2.5 + vec3(1.4, -0.8, 2.1));
+      float highlands = fbm3(lunarNormal * 6.4 + vec3(-2.2, 3.1, 0.7));
+      float microCraters = vnoise3(lunarNormal * 18.0 + vec3(0.5, -1.7, 2.9));
+      float craterRim = smoothstep(0.62, 0.82, microCraters) * 0.16;
 
-      float phaseShade = mix(0.65, 1.0, clamp(dot(lunarNormal, normalize(vec3(-0.35, 0.3, 0.88))), 0.0, 1.0));
-      vec3 moonLit = lunarBase * phaseShade * mix(0.85, 2.2, uNightFactor) * hoverBoost;
+      vec3 mariaCol = vec3(0.54, 0.59, 0.67);
+      vec3 highlandCol = vec3(0.93, 0.95, 1.0);
+      vec3 lunarBase = mix(mariaCol, highlandCol, smoothstep(0.36, 0.72, maria));
+      lunarBase *= 0.82 + 0.24 * highlands + craterRim;
+
+      // Sun-coupled phase illumination + Earthshine on shadowed limb + crisp sunlit rim
+      vec3 sunInMoonTangent = vec3(dot(sDir, mRight), dot(sDir, mUp), max(0.25, dot(sDir, mDir)));
+      vec3 phaseLightDir = normalize(mix(normalize(vec3(-0.42, 0.30, 0.86)), normalize(sunInMoonTangent), 0.42));
+      float ndotl = dot(lunarNormal, phaseLightDir);
+      float terminator = smoothstep(-0.18, 0.55, ndotl);
+      float earthshine = 0.24;
+      float rimHighlight = pow(1.0 - zSphere, 2.4) * smoothstep(-0.1, 0.6, ndotl) * 0.34;
+      float phaseShade = mix(earthshine, 1.0, terminator) + rimHighlight;
+
+      vec3 nightMoon = lunarBase * phaseShade * 2.15 * hoverBoost;
+      vec3 dayMoon = sky * 0.62 + lunarBase * phaseShade * 0.72 * hoverBoost;
+      vec3 moonLit = mix(dayMoon, nightMoon, uNightFactor);
       sky = mix(sky, moonLit, discMask * uMoonVisibility);
     }
   }
@@ -378,6 +580,7 @@ export class LightingRig {
     this._lastBakedHour = -99;
 
     this.activePreset = {
+      sunBodyDir: TIME_PRESETS.Утро.sunBodyDir.clone(),
       sunDir: TIME_PRESETS.Утро.sunDir.clone(),
       moonDir: TIME_PRESETS.Утро.moonDir.clone(),
       sunColor: TIME_PRESETS.Утро.sunColor.clone(),
@@ -495,7 +698,7 @@ export class LightingRig {
 
   detectCelestialHover(rayDir) {
     const preset = this.activePreset;
-    const sunDot = rayDir.dot(preset.sunDir);
+    const sunDot = rayDir.dot(preset.sunBodyDir);
     const moonDot = rayDir.dot(preset.moonDir);
     const sunHit = preset.sunVisibility > 0.05 && Math.acos(Math.min(1, Math.max(-1, sunDot))) < 0.085;
     const moonHit = preset.moonVisibility > 0.05 && Math.acos(Math.min(1, Math.max(-1, moonDot))) < 0.085;
@@ -524,8 +727,6 @@ export class LightingRig {
     const b = k1.state;
     const out = this.activePreset;
 
-    out.sunDir.lerpVectors(a.sunDir, b.sunDir, t).normalize();
-    out.moonDir.lerpVectors(a.moonDir, b.moonDir, t).normalize();
     out.sunColor.lerpColors(a.sunColor, b.sunColor, t);
     out.sunIntensity = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * t;
     out.sunVisibility = a.sunVisibility + (b.sunVisibility - a.sunVisibility) * t;
@@ -543,6 +744,11 @@ export class LightingRig {
     out.fogDensity = a.fogDensity + (b.fogDensity - a.fogDensity) * t;
     out.exposure = a.exposure + (b.exposure - a.exposure) * t;
 
+    // Continuous monotonic orbital trajectories for Sun & Moon, plus smooth light/caustic handoff at night
+    computeSunBodyDir(h, out.sunBodyDir);
+    computeMoonDir(h, out.moonDir);
+    computeSceneLightDir(out.sunBodyDir, out.moonDir, out.nightFactor, out.sunDir);
+
     this.sunLight.position.copy(out.sunDir).multiplyScalar(14.0);
     this.sunLight.color.copy(out.sunColor);
     this.sunLight.intensity = out.sunIntensity;
@@ -551,7 +757,7 @@ export class LightingRig {
     this.hemiLight.groundColor.copy(out.hemiGround);
     this.hemiLight.intensity = out.hemiIntensity;
 
-    this.envSkyMat.uniforms.uSunDir.value.copy(out.sunDir);
+    this.envSkyMat.uniforms.uSunDir.value.copy(out.sunBodyDir);
     this.envSkyMat.uniforms.uMoonDir.value.copy(out.moonDir);
     this.envSkyMat.uniforms.uSkyZenith.value.copy(out.skyZenith);
     this.envSkyMat.uniforms.uSkyHorizon.value.copy(out.skyHorizon);
@@ -569,7 +775,7 @@ export class LightingRig {
     const hourDiff = Math.abs(h - this._lastBakedHour);
     const wrappedDiff = Math.min(hourDiff, Math.abs(24 - hourDiff));
     let envUpdated = false;
-    if (forceEnvBake || this._lastBakedHour < 0 || wrappedDiff >= 0.22) {
+    if (forceEnvBake || this._lastBakedHour < 0 || wrappedDiff >= 0.12) {
       this._lastBakedHour = h;
       const prevTarget = this.renderer.getRenderTarget();
       this.cubeCamera.update(this.renderer, this.envScene);
