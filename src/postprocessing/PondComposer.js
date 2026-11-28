@@ -47,8 +47,8 @@ export class PondComposer {
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(width * dpr)), Math.max(1, Math.floor(height * dpr))),
       0.24,
-      0.38,
-      0.90
+      0.28,
+      0.84
     );
     this.composer.addPass(this.bloomPass);
 
