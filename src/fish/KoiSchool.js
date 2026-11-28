@@ -12,6 +12,17 @@ import { createKoiMaterial } from './KoiMaterial.js';
 
 const MAX_FISH = 24;
 const LUT_STEPS = 360;
+const MIN_DEPTH_Y = -0.92;
+const MAX_DEPTH_Y = -0.11;
+
+const LILY_PAD_PLACEMENTS = [
+  { x: -2.15, z: 1.55, r: 0.44 },
+  { x: -1.45, z: 2.05, r: 0.36 },
+  { x: -2.55, z: 0.92, r: 0.33 },
+  { x: 2.35, z: -1.35, r: 0.46 },
+  { x: 1.85, z: -1.95, r: 0.35 },
+  { x: 0.72, z: 2.65, r: 0.41 }
+];
 
 /**
  * Builds a convex-smoothed inner swim contour LUT that stays inside deep pond water
@@ -19,7 +30,10 @@ const LUT_STEPS = 360;
  */
 function buildSafeSwimRadiusLUT(boulderSpecs) {
   const raw = new Float32Array(LUT_STEPS);
-  const outerBoulders = boulderSpecs.filter((b) => !b.submerged);
+  // Treat emergent boulders AND shallow/rim-adjacent cobbles as outer contour obstacles
+  const boundaryBoulders = boulderSpecs.filter(
+    (b) => !b.submerged || b.y > -0.45 || Math.hypot(b.x, b.z) > 3.25
+  );
 
   for (let i = 0; i < LUT_STEPS; i++) {
     const theta = (i / LUT_STEPS) * Math.PI * 2.0;
@@ -35,9 +49,9 @@ function buildSafeSwimRadiusLUT(boulderSpecs) {
       let blocked = bedY > -0.38;
 
       if (!blocked) {
-        for (let bIdx = 0; bIdx < outerBoulders.length; bIdx++) {
-          const b = outerBoulders[bIdx];
-          if (Math.hypot(x - b.x, z - b.z) < b.collisionRadius + 0.56) {
+        for (let bIdx = 0; bIdx < boundaryBoulders.length; bIdx++) {
+          const b = boundaryBoulders[bIdx];
+          if (Math.hypot(x - b.x, z - b.z) < b.collisionRadius + 0.58) {
             blocked = true;
             break;
           }
@@ -70,6 +84,48 @@ function buildSafeSwimRadiusLUT(boulderSpecs) {
   return smoothed;
 }
 
+/**
+ * Resolves lily pad coordinates identically to PondFlora and nudges curiosity waypoints
+ * cleanly inside the safe swimming contour & away from boulders.
+ */
+function buildLilyPadCuriosityTargets(boulderSpecs, innerBoulders, sampleSafeRadius) {
+  return LILY_PAD_PLACEMENTS.map((p) => {
+    let px = p.x;
+    let pz = p.z;
+    for (const b of boulderSpecs) {
+      const dx = px - b.x;
+      const dz = pz - b.z;
+      const d = Math.hypot(dx, dz);
+      const minDist = p.r + b.collisionRadius + 0.25;
+      if (d < minDist && d > 0.001) {
+        px = b.x + (dx / d) * minDist;
+        pz = b.z + (dz / d) * minDist;
+      }
+    }
+
+    const r = Math.hypot(px, pz);
+    const theta = Math.atan2(pz, px);
+    const safeMax = sampleSafeRadius(theta, 1.05) * 0.85;
+    if (r > safeMax && r > 0.001) {
+      px = (px / r) * safeMax;
+      pz = (pz / r) * safeMax;
+    }
+
+    for (const b of innerBoulders) {
+      const dx = px - b.x;
+      const dz = pz - b.z;
+      const d = Math.hypot(dx, dz);
+      const minClear = b.collisionRadius + 0.82;
+      if (d < minClear && d > 0.001) {
+        px = b.x + (dx / d) * minClear;
+        pz = b.z + (dz / d) * minClear;
+      }
+    }
+
+    return { x: px, z: pz, r: p.r };
+  });
+}
+
 export class KoiSchool {
   constructor(boulderSpecs, sharedWaterUniforms, waterSim) {
     this.boulderSpecs = boulderSpecs;
@@ -77,6 +133,12 @@ export class KoiSchool {
     this.safeRadiusLUT = buildSafeSwimRadiusLUT(boulderSpecs);
     this.waterSim = waterSim;
     this.visibleCount = 16;
+
+    this.lilyTargets = buildLilyPadCuriosityTargets(
+      boulderSpecs,
+      this.innerBoulders,
+      (theta, sc) => this._sampleSafeRadius(theta, sc)
+    );
 
     this.geometry = createKoiGeometry();
     const { texture: atlasTexture, rects: atlasRects } = createKoiAtlasTexture();
@@ -108,7 +170,8 @@ export class KoiSchool {
     this.mesh.renderOrder = 1;
 
     this.fishList = [];
-    const rng = createRng(77123);
+    this._rng = createRng(77123);
+    const rng = this._rng;
 
     for (let i = 0; i < MAX_FISH; i++) {
       const scale = 0.68 + rng() * 0.42;
@@ -116,10 +179,10 @@ export class KoiSchool {
       let px = 0;
       let pz = 0;
       let py = -0.38;
-      for (let attempt = 0; attempt < 40; attempt++) {
+      for (let attempt = 0; attempt < 48; attempt++) {
         const a = rng() * Math.PI * 2;
         const maxSafe = this._sampleSafeRadius(a, scale) * 0.72;
-        const r = maxSafe * (0.2 + rng() * 0.65);
+        const r = maxSafe * (0.18 + rng() * 0.64);
         const cx = Math.cos(a) * r;
         const cz = Math.sin(a) * r;
         const bedY = getPondBedHeight(cx, cz);
@@ -135,13 +198,13 @@ export class KoiSchool {
         if (clear) {
           px = cx;
           pz = cz;
-          py = clamp(-0.24 - rng() * 0.46, bedY + 0.22, -0.17);
+          py = clamp(-0.22 - rng() * 0.48, Math.max(MIN_DEPTH_Y, bedY + 0.22 * scale), -0.16);
           break;
         }
       }
 
       const headingAngle = rng() * Math.PI * 2;
-      const baseSpeed = 0.62 + rng() * 0.34;
+      const baseSpeed = 0.60 + rng() * 0.34;
       const forward = new THREE.Vector3(Math.sin(headingAngle), 0, Math.cos(headingAngle)).normalize();
       const vel = forward.clone().multiplyScalar(baseSpeed);
       const pos = new THREE.Vector3(px, py, pz);
@@ -156,7 +219,7 @@ export class KoiSchool {
         quat,
         baseSpeed,
         speed: baseSpeed,
-        preferredDepth: -0.24 - rng() * 0.48,
+        preferredDepth: -0.22 - rng() * 0.50,
         swimPhase: rng() * Math.PI * 2,
         tailFreq: 6.2 + rng() * 1.5,
         tailAmp: 1.0,
@@ -168,7 +231,17 @@ export class KoiSchool {
         fleeDir: new THREE.Vector3(),
         wakeCooldown: rng() * 0.25,
         checkPos: pos.clone(),
-        stallElapsed: 0
+        stallElapsed: 0,
+        // Burst-and-glide swimming cadence state
+        locoMode: i % 3 === 0 ? 'glide' : 'cruise',
+        locoTimer: 0.6 + rng() * 2.2,
+        speedMul: 1.0,
+        tailAmpMul: 1.0,
+        // Curiosity drift toward shallow lily pads
+        curiosityPadIdx: i % this.lilyTargets.length,
+        curiosityTimer: i % 4 === 0 ? 3.0 + rng() * 3.0 : 0.0,
+        curiosityCooldown: 4.0 + rng() * 9.0,
+        curiosityAngle: rng() * Math.PI * 2
       });
     }
 
@@ -180,8 +253,10 @@ export class KoiSchool {
     this._desired = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
+    this._localZ = new THREE.Vector3(0, 0, 1);
     this._rotMat = new THREE.Matrix4();
     this._targetQuat = new THREE.Quaternion();
+    this._rollQuat = new THREE.Quaternion();
     this._scaleVec = new THREE.Vector3();
     this._instanceMat = new THREE.Matrix4();
 
@@ -203,6 +278,61 @@ export class KoiSchool {
   setFishCount(count) {
     this.visibleCount = clamp(Math.round(count), 1, MAX_FISH);
     this.mesh.count = this.visibleCount;
+  }
+
+  /**
+   * Updates burst-and-coast locomotion cadence (gentle gliding pauses & natural acceleration bursts)
+   * and periodic curiosity drifts toward shallow lily pads.
+   */
+  _updateNaturalStates(fish, dt) {
+    const rng = this._rng;
+
+    if (fish.fleeTimer > 0.05) {
+      fish.locoMode = 'cruise';
+      fish.locoTimer = 1.2 + rng() * 1.4;
+      fish.curiosityTimer = 0.0;
+      fish.curiosityCooldown = Math.max(fish.curiosityCooldown, 4.5 + rng() * 5.0);
+      return;
+    }
+
+    fish.locoTimer -= dt;
+    if (fish.locoTimer <= 0) {
+      if (fish.locoMode === 'cruise') {
+        const nextBurst = rng() < 0.42;
+        fish.locoMode = nextBurst ? 'burst' : 'glide';
+        fish.locoTimer = nextBurst ? 0.70 + rng() * 0.65 : 1.25 + rng() * 1.55;
+      } else if (fish.locoMode === 'burst') {
+        fish.locoMode = 'glide';
+        fish.locoTimer = 1.15 + rng() * 1.45;
+      } else {
+        fish.locoMode = rng() < 0.30 ? 'burst' : 'cruise';
+        fish.locoTimer = fish.locoMode === 'burst' ? 0.65 + rng() * 0.55 : 1.80 + rng() * 2.20;
+      }
+    }
+
+    const targetMul =
+      fish.locoMode === 'burst' ? 1.36 : fish.locoMode === 'glide' ? 0.48 : 0.96;
+    const targetAmpMul =
+      fish.locoMode === 'burst' ? 1.24 : fish.locoMode === 'glide' ? 0.52 : 0.96;
+
+    fish.speedMul = lerp(fish.speedMul, targetMul, Math.min(1, dt * 3.4));
+    fish.tailAmpMul = lerp(fish.tailAmpMul, targetAmpMul, Math.min(1, dt * 4.2));
+
+    // Curiosity drift toward shallow lily pads
+    if (fish.curiosityTimer > 0) {
+      fish.curiosityTimer = Math.max(0, fish.curiosityTimer - dt);
+      fish.curiosityAngle += dt * 0.48 * (fish.id % 2 === 0 ? 1 : -1);
+      if (fish.curiosityTimer <= 0) {
+        fish.curiosityCooldown = 6.5 + rng() * 10.0;
+      }
+    } else {
+      fish.curiosityCooldown -= dt;
+      if (fish.curiosityCooldown <= 0 && this.lilyTargets.length > 0) {
+        fish.curiosityPadIdx = Math.floor(rng() * this.lilyTargets.length);
+        fish.curiosityTimer = 3.8 + rng() * 4.2;
+        fish.curiosityAngle = rng() * Math.PI * 2;
+      }
+    }
   }
 
   /**
@@ -252,10 +382,12 @@ export class KoiSchool {
   }
 
   update(dt) {
+    const stepDt = clamp(dt || 0.016, 0.001, 0.05);
     const activeCount = this.visibleCount;
 
     for (let i = 0; i < activeCount; i++) {
       const fish = this.fishList[i];
+      this._updateNaturalStates(fish, stepDt);
 
       this._sep.set(0, 0, 0);
       this._ali.set(0, 0, 0);
@@ -294,14 +426,32 @@ export class KoiSchool {
       }
 
       if (flockCount > 0) {
-        this._ali.divideScalar(flockCount).normalize().multiplyScalar(0.85);
-        this._coh.divideScalar(flockCount).sub(fish.pos).normalize().multiplyScalar(0.70);
+        const flockWeight = fish.curiosityTimer > 0 ? 0.45 : 1.0;
+        this._ali.divideScalar(flockCount).normalize().multiplyScalar(0.85 * flockWeight);
+        this._coh.divideScalar(flockCount).sub(fish.pos).normalize().multiplyScalar(0.70 * flockWeight);
         this._steer.add(this._ali).add(this._coh);
       }
 
-      fish.wanderAngle += Math.sin(fish.swimPhase * 0.27 + fish.id) * 1.5 * dt;
-      this._steer.x += Math.cos(fish.wanderAngle) * 0.52;
-      this._steer.z += Math.sin(fish.wanderAngle) * 0.52;
+      // Smooth organic wander + lily pad curiosity drift
+      fish.wanderAngle += Math.sin(fish.swimPhase * 0.25 + fish.id * 1.3) * 1.45 * stepDt;
+      this._steer.x += Math.cos(fish.wanderAngle) * 0.50;
+      this._steer.z += Math.sin(fish.wanderAngle) * 0.50;
+
+      const isCurious = fish.curiosityTimer > 0 && fish.fleeTimer <= 0.05 && this.lilyTargets.length > 0;
+      if (isCurious) {
+        const pad = this.lilyTargets[fish.curiosityPadIdx];
+        const orbitR = pad.r * 0.85 + 0.28 * fish.scale;
+        const goalX = pad.x + Math.cos(fish.curiosityAngle) * orbitR;
+        const goalZ = pad.z + Math.sin(fish.curiosityAngle) * orbitR;
+        const dxPad = goalX - fish.pos.x;
+        const dzPad = goalZ - fish.pos.z;
+        const distPad = Math.hypot(dxPad, dzPad);
+        if (distPad > 0.08) {
+          const pull = clamp(distPad * 0.55, 0.25, 1.05);
+          this._steer.x += (dxPad / distPad) * pull;
+          this._steer.z += (dzPad / distPad) * pull;
+        }
+      }
 
       const r = Math.hypot(fish.pos.x, fish.pos.z);
       const theta = Math.atan2(fish.pos.z, fish.pos.x);
@@ -325,30 +475,30 @@ export class KoiSchool {
         const bx = fish.pos.x - b.x;
         const bz = fish.pos.z - b.z;
         const distB = Math.hypot(bx, bz);
-        const safeR = b.collisionRadius + 0.62 * fish.scale;
+        const safeR = b.collisionRadius + 0.64 * fish.scale;
         if (distB < safeR && distB > 0.001) {
           const rockUrg = (safeR - distB) / safeR;
           edgeUrgency = Math.max(edgeUrgency, rockUrg * 1.2);
-          this._steer.x += (bx / distB) * rockUrg * 8.4;
-          this._steer.z += (bz / distB) * rockUrg * 8.4;
+          this._steer.x += (bx / distB) * rockUrg * 8.6;
+          this._steer.z += (bz / distB) * rockUrg * 8.6;
         }
       }
 
+      // Vertical undulation + shallow curiosity drift staying strictly inside [-0.92, -0.11]
       const bedY = getPondBedHeight(fish.pos.x, fish.pos.z);
-      const safeMaxY = -0.14;
-      const safeMinY = Math.min(safeMaxY - 0.04, Math.max(-0.92, bedY + 0.20 * fish.scale));
-      const targetY = clamp(
-        fish.preferredDepth + Math.sin(fish.id * 1.9 + fish.swimPhase * 0.08) * 0.13,
-        safeMinY,
-        safeMaxY
-      );
-      this._steer.y += (targetY - fish.pos.y) * 2.6;
+      const safeMinY = Math.min(-0.15, clamp(bedY + 0.20 * fish.scale, MIN_DEPTH_Y, -0.15));
+      const baseDepth = isCurious ? lerp(fish.preferredDepth, -0.19, 0.72) : fish.preferredDepth;
+      const verticalWave =
+        Math.sin(fish.id * 1.9 + fish.swimPhase * 0.065) * 0.11 +
+        Math.cos(fish.id * 0.7 + fish.swimPhase * 0.032) * 0.05;
+      const targetY = clamp(baseDepth + verticalWave, safeMinY, MAX_DEPTH_Y);
+      this._steer.y += (targetY - fish.pos.y) * 2.5;
 
-      let targetSpeed = fish.baseSpeed;
+      let targetSpeed = fish.baseSpeed * fish.speedMul;
       let turnResponsiveness = lerp(2.8, 9.2, clamp(edgeUrgency, 0, 1));
 
       if (fish.fleeTimer > 0) {
-        fish.fleeTimer = Math.max(0, fish.fleeTimer - dt);
+        fish.fleeTimer = Math.max(0, fish.fleeTimer - stepDt);
         const activeFlee = clamp(fish.fleeTimer / 1.4, 0, 1) * fish.fleeIntensity;
         targetSpeed = fish.baseSpeed * (1.0 + 2.65 * activeFlee);
         turnResponsiveness = Math.max(turnResponsiveness, 11.5);
@@ -376,105 +526,131 @@ export class KoiSchool {
         }
       }
 
-      this._desired.copy(fish.forward).multiplyScalar(1.15).addScaledVector(this._steer, dt * turnResponsiveness);
+      this._desired
+        .copy(fish.forward)
+        .multiplyScalar(1.15)
+        .addScaledVector(this._steer, stepDt * turnResponsiveness);
       if (this._desired.lengthSq() > 0.0001) {
         this._desired.normalize();
       } else {
         this._desired.copy(fish.forward);
       }
 
+      // Mild natural pitch follow limit so Koi never nose vertically
+      const maxPitch = fish.fleeTimer > 0 ? 0.36 : 0.24;
+      this._desired.y = clamp(this._desired.y, -maxPitch, maxPitch);
+      this._desired.normalize();
+
       const crossY = fish.forward.x * this._desired.z - fish.forward.z * this._desired.x;
       const targetTurnBend = clamp(crossY * 14.0, -1.0, 1.0);
-      fish.turnBend = lerp(fish.turnBend, targetTurnBend, Math.min(1, dt * 8.0));
+      fish.turnBend = lerp(fish.turnBend, targetTurnBend, Math.min(1, stepDt * 8.0));
 
-      fish.forward.lerp(this._desired, Math.min(1, dt * turnResponsiveness)).normalize();
+      fish.forward.lerp(this._desired, Math.min(1, stepDt * turnResponsiveness)).normalize();
 
-      const speedSmooth = fish.fleeTimer > 0 ? 9.0 : 2.3;
-      fish.speed = lerp(fish.speed, targetSpeed, Math.min(1, dt * speedSmooth));
+      const speedSmooth = fish.fleeTimer > 0 ? 9.0 : fish.locoMode === 'burst' ? 4.2 : 2.1;
+      fish.speed = lerp(fish.speed, targetSpeed, Math.min(1, stepDt * speedSmooth));
 
       fish.vel.copy(fish.forward).multiplyScalar(fish.speed);
-      fish.pos.addScaledVector(fish.vel, dt);
+      fish.pos.addScaledVector(fish.vel, stepDt);
 
-      // Hard safety clamp against inner rocks + smoothed shoreline contour with inward deflection
-      for (let bIdx = 0; bIdx < this.innerBoulders.length; bIdx++) {
-        const b = this.innerBoulders[bIdx];
-        const bx = fish.pos.x - b.x;
-        const bz = fish.pos.z - b.z;
-        const distB = Math.hypot(bx, bz);
-        const hardR = b.collisionRadius + 0.48 * fish.scale;
-        if (distB < hardR && distB > 0.001) {
-          const nx = bx / distB;
-          const nz = bz / distB;
-          fish.pos.x = b.x + nx * hardR;
-          fish.pos.z = b.z + nz * hardR;
-          const intoRock = fish.forward.x * nx + fish.forward.z * nz;
-          if (intoRock < 0.25) {
-            fish.forward.x += nx * (0.35 - intoRock);
-            fish.forward.z += nz * (0.35 - intoRock);
-            fish.forward.normalize();
+      // Hard safety clamp against shoreline contour & inner rocks (2 passes so neither constraint pushes into the other)
+      for (let pass = 0; pass < 2; pass++) {
+        const curR = Math.hypot(fish.pos.x, fish.pos.z);
+        const curBound = this._sampleSafeRadius(Math.atan2(fish.pos.z, fish.pos.x), fish.scale);
+        if (curR > curBound && curR > 0.001) {
+          const rx = fish.pos.x / curR;
+          const rz = fish.pos.z / curR;
+          fish.pos.x = rx * curBound;
+          fish.pos.z = rz * curBound;
+          if (pass === 0) {
+            const intoWall = fish.forward.x * rx + fish.forward.z * rz;
+            if (intoWall > -0.25) {
+              // Reflect heading smoothly inward so fish never slides permanently glued along bank
+              fish.forward.x -= rx * (intoWall + 0.42);
+              fish.forward.z -= rz * (intoWall + 0.42);
+              if (fish.forward.lengthSq() < 0.001) {
+                fish.forward.set(-rx, 0, -rz);
+              }
+              fish.forward.normalize();
+              fish.wanderAngle = Math.atan2(fish.forward.z, fish.forward.x);
+            }
+          }
+        }
+
+        for (let bIdx = 0; bIdx < this.innerBoulders.length; bIdx++) {
+          const b = this.innerBoulders[bIdx];
+          const bx = fish.pos.x - b.x;
+          const bz = fish.pos.z - b.z;
+          const distB = Math.hypot(bx, bz);
+          const hardR = b.collisionRadius + 0.50 * fish.scale;
+          if (distB < hardR && distB > 0.001) {
+            const nx = bx / distB;
+            const nz = bz / distB;
+            fish.pos.x = b.x + nx * hardR;
+            fish.pos.z = b.z + nz * hardR;
+            if (pass === 0) {
+              const intoRock = fish.forward.x * nx + fish.forward.z * nz;
+              if (intoRock < 0.25) {
+                fish.forward.x += nx * (0.35 - intoRock);
+                fish.forward.z += nz * (0.35 - intoRock);
+                fish.forward.normalize();
+              }
+            }
           }
         }
       }
 
-      const newR = Math.hypot(fish.pos.x, fish.pos.z);
-      const newBound = this._sampleSafeRadius(Math.atan2(fish.pos.z, fish.pos.x), fish.scale);
-      if (newR > newBound && newR > 0.001) {
-        const rx = fish.pos.x / newR;
-        const rz = fish.pos.z / newR;
-        fish.pos.x = rx * newBound;
-        fish.pos.z = rz * newBound;
-        const intoWall = fish.forward.x * rx + fish.forward.z * rz;
-        if (intoWall > -0.25) {
-          // Reflect heading smoothly inward so fish never slides permanently glued along bank
-          fish.forward.x -= rx * (intoWall + 0.42);
-          fish.forward.z -= rz * (intoWall + 0.42);
-          if (fish.forward.lengthSq() < 0.001) {
-            fish.forward.set(-rx, 0, -rz);
-          }
-          fish.forward.normalize();
-          fish.wanderAngle = Math.atan2(fish.forward.z, fish.forward.x);
-        }
-      }
-
+      // Strict vertical safety clamp inside [-0.92, -0.11] and clear of pond floor
       const newBedY = getPondBedHeight(fish.pos.x, fish.pos.z);
-      const hardFloor = Math.min(-0.16, newBedY + 0.18 * fish.scale);
+      const hardFloor = Math.min(-0.14, clamp(newBedY + 0.19 * fish.scale, MIN_DEPTH_Y, -0.14));
       if (fish.pos.y < hardFloor) {
         fish.pos.y = hardFloor;
-        if (fish.forward.y < 0) fish.forward.y = 0.06;
+        if (fish.forward.y < 0) {
+          fish.forward.y = 0.05;
+          fish.forward.normalize();
+        }
       }
-      if (fish.pos.y > -0.13) {
-        fish.pos.y = -0.13;
-        if (fish.forward.y > 0) fish.forward.y = -0.06;
+      if (fish.pos.y > MAX_DEPTH_Y) {
+        fish.pos.y = MAX_DEPTH_Y;
+        if (fish.forward.y > 0) {
+          fish.forward.y = -0.05;
+          fish.forward.normalize();
+        }
       }
 
-      // Anti-stall recovery: if any fish lingers nearly motionless, smoothly steer back toward deep pond center
-      fish.stallElapsed += dt;
-      if (fish.stallElapsed >= 0.65) {
+      // Anti-stall recovery: only rescues genuinely blocked fish, never interferes with calm gliding
+      fish.stallElapsed += stepDt;
+      if (fish.stallElapsed >= 0.90) {
         const netDist = fish.pos.distanceTo(fish.checkPos);
         fish.checkPos.copy(fish.pos);
         fish.stallElapsed = 0;
-        if (netDist < 0.16) {
-          const toCenterAngle = Math.atan2(-fish.pos.z, -fish.pos.x) + (fish.id % 2 === 0 ? 0.32 : -0.32);
+        if (netDist < 0.10) {
+          const toCenterAngle = Math.atan2(-fish.pos.z, -fish.pos.x) + (fish.id % 2 === 0 ? 0.34 : -0.34);
           fish.wanderAngle = toCenterAngle;
           fish.forward.set(Math.cos(toCenterAngle), 0, Math.sin(toCenterAngle)).normalize();
           fish.speed = Math.max(fish.speed, fish.baseSpeed);
         }
       }
 
+      // Smooth pitch follow + subtle banking roll into turns
       this._lookTarget.copy(fish.pos).add(fish.forward);
       this._rotMat.lookAt(this._lookTarget, fish.pos, this._up);
       this._targetQuat.setFromRotationMatrix(this._rotMat);
-      fish.quat.slerp(this._targetQuat, Math.min(1, dt * 12.0));
+      const bankRoll = clamp(-fish.turnBend * 0.13, -0.15, 0.15);
+      this._rollQuat.setFromAxisAngle(this._localZ, bankRoll);
+      this._targetQuat.multiply(this._rollQuat);
+      fish.quat.slerp(this._targetQuat, Math.min(1, stepDt * 11.0));
 
       this._scaleVec.setScalar(fish.scale);
       this._instanceMat.compose(fish.pos, fish.quat, this._scaleVec);
       this.mesh.setMatrixAt(i, this._instanceMat);
 
       const speedRatio = fish.speed / fish.baseSpeed;
-      const targetTailFreq = 6.4 * Math.pow(speedRatio, 1.15);
-      fish.tailFreq = lerp(fish.tailFreq, targetTailFreq, Math.min(1, dt * 8.5));
-      fish.swimPhase += dt * fish.tailFreq;
-      fish.tailAmp = clamp(0.88 + (speedRatio - 1.0) * 0.25, 0.85, 1.65);
+      const targetTailFreq = 6.2 * Math.pow(Math.max(0.32, speedRatio), 1.08);
+      fish.tailFreq = lerp(fish.tailFreq, targetTailFreq, Math.min(1, stepDt * 7.5));
+      fish.swimPhase += stepDt * fish.tailFreq;
+      const targetAmp = clamp((0.88 + (speedRatio - 1.0) * 0.25) * fish.tailAmpMul, 0.42, 1.70);
+      fish.tailAmp = lerp(fish.tailAmp, targetAmp, Math.min(1, stepDt * 6.0));
 
       const sIdx = i * 4;
       this.swimDataArray[sIdx] = fish.swimPhase;
@@ -482,10 +658,10 @@ export class KoiSchool {
       this.swimDataArray[sIdx + 2] = fish.turnBend;
       this.swimDataArray[sIdx + 3] = fish.iridTint;
 
-      fish.wakeCooldown -= dt;
+      fish.wakeCooldown -= stepDt;
       if (fish.wakeCooldown <= 0 && (fish.pos.y > -0.34 || fish.fleeTimer > 0.2)) {
         const depthFactor = clamp(1.0 - (-fish.pos.y - 0.1) / 0.35, 0.0, 1.0);
-        const wakePower = (0.005 + 0.007 * (speedRatio - 1.0)) * Math.max(depthFactor, fish.fleeTimer > 0.2 ? 0.40 : 0.0);
+        const wakePower = (0.005 + 0.007 * Math.max(0, speedRatio - 0.9)) * Math.max(depthFactor, fish.fleeTimer > 0.2 ? 0.40 : 0.0);
         if (wakePower > 0.001) {
           this.waterSim.addImpulseWorld(
             fish.pos.x - fish.forward.x * 0.22 * fish.scale,
