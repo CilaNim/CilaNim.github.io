@@ -92,7 +92,7 @@ export function getPondBedHeight(x, z) {
   if (normDist < 1.0) {
     // Inside basin: shallow gravel shelf transitioning to deep central bowl
     const t = 1.0 - normDist;
-    const shelf = -0.22 * smoothstep(0.0, 0.24, t);
+    const shelf = -0.26 * smoothstep(0.0, 0.16, t);
     const deepBowl = -1.52 * smoothstep(0.14, 0.82, t);
     const reliefScale = smoothstep(0.02, 0.3, t);
     return shelf + deepBowl + macroNoise * 0.14 * reliefScale + detailNoise * 0.035 * reliefScale;
@@ -151,7 +151,8 @@ export function generateBoulderSpecs() {
       rotZ: (rng() - 0.5) * 0.25,
       seed: Math.floor(rng() * 100000),
       collisionRadius: Math.max(scaleX, scaleZ) * 0.92,
-      submerged: false
+      submerged: false,
+      kind: 'boulder'
     });
 
     // Add companion smaller cobbles beside larger boulders
@@ -174,7 +175,8 @@ export function generateBoulderSpecs() {
         rotZ: (rng() - 0.5) * 0.3,
         seed: Math.floor(rng() * 100000),
         collisionRadius: sScale * 1.1,
-        submerged: sBedY < -0.15
+        submerged: sBedY < -0.15,
+        kind: 'cobble'
       });
     }
   }
@@ -203,7 +205,94 @@ export function generateBoulderSpecs() {
       rotZ: (rng() - 0.5) * 0.18,
       seed: Math.floor(rng() * 100000),
       collisionRadius: Math.max(rx, rz) * 1.15,
-      submerged: true
+      submerged: true,
+      kind: 'boulder'
+    });
+  }
+
+  // 3. Flat waterside stone slabs & extra submerged accent rocks (isolated PRNG preserves base layout)
+  const accentRng = createRng(63821);
+  const slabAngles = [0.22, 0.98, 1.72, 2.45, 3.18, 3.96, 4.72, 5.52];
+  for (let i = 0; i < slabAngles.length; i++) {
+    const a = slabAngles[i] + (accentRng() - 0.5) * 0.08;
+    const rRim = getPondBoundaryRadius(a);
+    const dist = rRim - 0.18 + (accentRng() - 0.5) * 0.20;
+    const x = Math.cos(a) * dist;
+    const z = Math.sin(a) * dist;
+    const bedY = getPondBedHeight(x, z);
+    const sx = 0.46 + accentRng() * 0.26;
+    const sy = 0.10 + accentRng() * 0.055;
+    const sz = 0.40 + accentRng() * 0.24;
+    specs.push({
+      x,
+      y: bedY + sy * 0.42,
+      z,
+      scaleX: sx,
+      scaleY: sy,
+      scaleZ: sz,
+      rotY: a + Math.PI * 0.5 + (accentRng() - 0.5) * 0.45,
+      rotX: (accentRng() - 0.5) * 0.10,
+      rotZ: (accentRng() - 0.5) * 0.10,
+      seed: Math.floor(accentRng() * 100000),
+      collisionRadius: Math.max(sx, sz) * 0.92,
+      submerged: false,
+      kind: 'slab'
+    });
+  }
+
+  const extraInnerAngles = [0.15, 1.88, 3.35, 4.85];
+  const extraInnerFracs = [0.62, 0.64, 0.62, 0.60];
+  for (let i = 0; i < extraInnerAngles.length; i++) {
+    const a = extraInnerAngles[i];
+    const r = getPondBoundaryRadius(a) * extraInnerFracs[i];
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const bedY = getPondBedHeight(x, z);
+    const rx = 0.34 + accentRng() * 0.18;
+    const ry = 0.19 + accentRng() * 0.11;
+    const rz = 0.32 + accentRng() * 0.16;
+    specs.push({
+      x,
+      y: bedY + ry * 0.32,
+      z,
+      scaleX: rx,
+      scaleY: ry,
+      scaleZ: rz,
+      rotY: accentRng() * Math.PI * 2.0,
+      rotX: (accentRng() - 0.5) * 0.16,
+      rotZ: (accentRng() - 0.5) * 0.16,
+      seed: Math.floor(accentRng() * 100000),
+      collisionRadius: Math.max(rx, rz) * 1.12,
+      submerged: true,
+      kind: 'boulder'
+    });
+  }
+
+  const shelfCobbleAngles = [0.88, 2.15, 2.95, 3.82, 4.62, 5.36];
+  const shelfCobbleFracs = [0.80, 0.78, 0.82, 0.79, 0.83, 0.77];
+  for (let i = 0; i < shelfCobbleAngles.length; i++) {
+    const a = shelfCobbleAngles[i];
+    const r = getPondBoundaryRadius(a) * shelfCobbleFracs[i];
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const bedY = getPondBedHeight(x, z);
+    const rx = 0.22 + accentRng() * 0.12;
+    const ry = 0.11 + accentRng() * 0.06;
+    const rz = 0.20 + accentRng() * 0.11;
+    specs.push({
+      x,
+      y: bedY + ry * 0.30,
+      z,
+      scaleX: rx,
+      scaleY: ry,
+      scaleZ: rz,
+      rotY: accentRng() * Math.PI * 2.0,
+      rotX: (accentRng() - 0.5) * 0.22,
+      rotZ: (accentRng() - 0.5) * 0.22,
+      seed: Math.floor(accentRng() * 100000),
+      collisionRadius: Math.max(rx, rz) * 1.05,
+      submerged: true,
+      kind: 'cobble'
     });
   }
 
@@ -246,7 +335,8 @@ export function buildPondInfoTexture(boulders, resolution = WATER_SIM_RES) {
         const lz = (dx * sinR + dz * cosR) / b.scaleZ;
         const d2 = lx * lx + lz * lz;
         if (d2 < 1.0) {
-          const dome = Math.sqrt(Math.max(0.0, 1.0 - d2));
+          const shapeExp = b.kind === 'slab' ? 0.30 : 0.50;
+          const dome = Math.pow(Math.max(0.0, 1.0 - d2), shapeExp);
           const rockTopY = b.y + dome * b.scaleY * 0.85;
           if (rockTopY > effectiveBedY) {
             effectiveBedY = rockTopY;
@@ -259,7 +349,7 @@ export function buildPondInfoTexture(boulders, resolution = WATER_SIM_RES) {
       }
 
       // Smooth fluid mask around y = 0 shoreline & boulder contacts
-      const fluidMask = 1.0 - smoothstep(-0.045, 0.015, effectiveBedY);
+      const fluidMask = 1.0 - smoothstep(-0.025, 0.02, effectiveBedY);
       const shoreNorm = clamp(shoreMargin / 1.5, 0.0, 1.0);
 
       const idx = (row * resolution + col) * 4;

@@ -26,7 +26,7 @@ void main() {
   vec4 pondInfo = texture2D(tPondInfo, vUv);
   float mask = pondInfo.r;
 
-  if (mask < 0.25) {
+  if (mask < 0.16) {
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
@@ -39,10 +39,10 @@ void main() {
   vec2 uvU = clamp(vUv + vec2(0.0, uTexelSize.y), 0.0, 1.0);
 
   // Neumann boundary: reflect height across dry edges (dh/dn = 0)
-  float hL = texture2D(tPondInfo, uvL).r > 0.25 ? texture2D(tWater, uvL).r : state.r;
-  float hR = texture2D(tPondInfo, uvR).r > 0.25 ? texture2D(tWater, uvR).r : state.r;
-  float hD = texture2D(tPondInfo, uvD).r > 0.25 ? texture2D(tWater, uvD).r : state.r;
-  float hU = texture2D(tPondInfo, uvU).r > 0.25 ? texture2D(tWater, uvU).r : state.r;
+  float hL = texture2D(tPondInfo, uvL).r > 0.16 ? texture2D(tWater, uvL).r : state.r;
+  float hR = texture2D(tPondInfo, uvR).r > 0.16 ? texture2D(tWater, uvR).r : state.r;
+  float hD = texture2D(tPondInfo, uvD).r > 0.16 ? texture2D(tWater, uvD).r : state.r;
+  float hU = texture2D(tPondInfo, uvU).r > 0.16 ? texture2D(tWater, uvU).r : state.r;
 
   float average = 0.25 * (hL + hR + hD + hU);
 
@@ -51,7 +51,7 @@ void main() {
   state.g *= uDamping;
 
   // Mild energy dissipation right on shallow gravel beaches
-  float shoreDamp = mix(0.955, 1.0, smoothstep(0.0, 0.14, pondInfo.b));
+  float shoreDamp = mix(0.974, 1.0, smoothstep(0.0, 0.12, pondInfo.b));
   state.g *= shoreDamp;
 
   state.r = clamp(state.r + state.g, -0.35, 0.35);
@@ -77,7 +77,7 @@ varying vec2 vUv;
 
 void main() {
   vec4 pondInfo = texture2D(tPondInfo, vUv);
-  if (pondInfo.r < 0.25) {
+  if (pondInfo.r < 0.16) {
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }

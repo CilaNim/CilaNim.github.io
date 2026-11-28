@@ -8,8 +8,8 @@ import {
 
 export class PondBed {
   constructor(renderer, sharedWaterUniforms, deviceProfile) {
-    const segments = deviceProfile ? deviceProfile.terrainSegments : 128;
-    const bakeSize = deviceProfile ? deviceProfile.bedBakeSize : 1536;
+    const segments = deviceProfile ? deviceProfile.terrainSegments : 144;
+    const bakeSize = deviceProfile ? deviceProfile.bedBakeSize : 2048;
 
     const geometry = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, segments, segments);
     geometry.rotateX(-Math.PI / 2);
@@ -35,7 +35,7 @@ export class PondBed {
       stencilBuffer: false
     });
     this.bakedTarget.texture.colorSpace = THREE.NoColorSpace;
-    this.bakedTarget.texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    this.bakedTarget.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);
 
     const bakeMat = new THREE.ShaderMaterial({
       vertexShader: pondBedBakeVertexShader,

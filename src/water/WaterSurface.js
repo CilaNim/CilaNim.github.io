@@ -13,7 +13,7 @@ export class WaterSurface {
     this.pondInfoTexture = pondInfoTexture;
     this.refractionScale = deviceProfile ? deviceProfile.refractionScale : 1.0;
     this.reflectionScale = deviceProfile ? deviceProfile.reflectionScale : 0.5;
-    const segments = deviceProfile ? deviceProfile.waterSegments : 144;
+    const segments = deviceProfile ? deviceProfile.waterSegments : 160;
     const godRaySteps = deviceProfile ? deviceProfile.godRaySteps : 5;
 
     const dpr = deviceProfile ? deviceProfile.dpr : Math.min(window.devicePixelRatio || 1, 2);
@@ -68,11 +68,11 @@ export class WaterSurface {
         tEnvCube: { value: null },
         uViewProj: { value: this._viewProj },
         uReflectViewProj: { value: this._reflectViewProj },
-        uHeightScale: { value: 1.05 },
+        uHeightScale: { value: 0.90 },
         uSimTexelSize: { value: new THREE.Vector2(1 / waterSim.resolution, 1 / waterSim.resolution) },
         uWaterSize: { value: WATER_SIZE },
-        uNormalStrength: { value: 1.90 },
-        uRefractionStrength: { value: 0.25 },
+        uNormalStrength: { value: 1.75 },
+        uRefractionStrength: { value: 0.19 },
         uReflectionDistort: { value: 0.38 },
         uWaterDensity: { value: 0.18 },
         uClarity: { value: 0.91 },
@@ -83,7 +83,8 @@ export class WaterSurface {
         uSunDir: { value: new THREE.Vector3(-0.22, 0.165, -0.96).normalize() },
         uSunColor: { value: new THREE.Color(0xfff1d6) },
         uDeepWaterColor: { value: new THREE.Color(0x0b2c2a) },
-        uShallowWaterColor: { value: new THREE.Color(0x215249) }
+        uShallowWaterColor: { value: new THREE.Color(0x215249) },
+        uNightFactor: { value: 0.0 }
       },
       transparent: true,
       depthWrite: false,
@@ -103,15 +104,17 @@ export class WaterSurface {
   }
 
   setWaterDensity(density) {
-    this.material.uniforms.uWaterDensity.value = density;
-    this.material.uniforms.uClarity.value = 1.0 - density * 0.58;
+    const clamped = Math.max(0.0, Math.min(1.0, density));
+    this.material.uniforms.uWaterDensity.value = clamped;
+    this.material.uniforms.uClarity.value = 1.0 - clamped * 0.58;
   }
 
-  setLighting({ sunDir, sunColor, deepWaterColor, shallowWaterColor }) {
+  setLighting({ sunDir, sunColor, deepWaterColor, shallowWaterColor, nightFactor }) {
     if (sunDir) this.material.uniforms.uSunDir.value.copy(sunDir).normalize();
     if (sunColor) this.material.uniforms.uSunColor.value.copy(sunColor);
     if (deepWaterColor) this.material.uniforms.uDeepWaterColor.value.copy(deepWaterColor);
     if (shallowWaterColor) this.material.uniforms.uShallowWaterColor.value.copy(shallowWaterColor);
+    if (typeof nightFactor === 'number') this.material.uniforms.uNightFactor.value = nightFactor;
   }
 
   resize(pixelWidth, pixelHeight) {

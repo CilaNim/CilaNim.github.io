@@ -22,7 +22,7 @@ void main() {
   vec4 pondInfo = texture2D(tPondInfo, uv);
   float mask = pondInfo.r;
   float depth = max(0.0, -pondInfo.g);
-  float h = readVertexWaterH(uv) * smoothstep(0.12, 0.75, mask) * smoothstep(0.02, 0.14, depth);
+  float h = readVertexWaterH(uv) * smoothstep(0.10, 0.68, mask) * smoothstep(0.015, 0.12, depth);
 
   vec3 displaced = position;
   displaced.z += h * uHeightScale;
@@ -77,7 +77,7 @@ void main() {
   float shoreDist = pondInfo.b;
 
   float waterDepth = max(0.0, vWorldPos.y - bedY);
-  if (mask < 0.06 && waterDepth < 0.008) {
+  if (mask < 0.06 && waterDepth < 0.004) {
     discard;
   }
 
@@ -91,23 +91,33 @@ void main() {
   float dHdx = (hR - hL) / twoCellWorld;
   float dHdz = (hD - hU) / twoCellWorld;
 
-  float edgeSmooth = smoothstep(0.02, 0.16, waterDepth) * smoothstep(0.12, 0.65, mask);
+  float edgeSmooth = smoothstep(0.012, 0.10, waterDepth) * smoothstep(0.10, 0.50, mask);
   dHdx *= edgeSmooth;
   dHdz *= edgeSmooth;
 
-  // Fast dual-layer capillary shimmer sampled from pre-baked LUT
-  vec2 mUv1 = vWorldPos.xz * 0.16 + vec2(uTime * 0.012, -uTime * 0.009);
-  vec2 mUv2 = vWorldPos.xz * 0.29 - vec2(uTime * 0.010, uTime * 0.014);
-  float n1x = texture2D(tNoiseAtlas, mUv1 + vec2(0.006, 0.0)).a - texture2D(tNoiseAtlas, mUv1 - vec2(0.006, 0.0)).a;
-  float n1z = texture2D(tNoiseAtlas, mUv1 + vec2(0.0, 0.006)).a - texture2D(tNoiseAtlas, mUv1 - vec2(0.0, 0.006)).a;
-  float n2x = texture2D(tNoiseAtlas, mUv2 + vec2(0.006, 0.0)).a - texture2D(tNoiseAtlas, mUv2 - vec2(0.006, 0.0)).a;
-  float n2z = texture2D(tNoiseAtlas, mUv2 + vec2(0.0, 0.006)).a - texture2D(tNoiseAtlas, mUv2 - vec2(0.0, 0.006)).a;
+  // Dual-scale rotated capillary ripples (gentle breeze swell + crisp fine shimmer)
+  mat2 rot1 = mat2(0.86, 0.51, -0.51, 0.86);
+  mat2 rot2 = mat2(0.62, -0.78, 0.78, 0.62);
+  mat2 invRot1 = mat2(0.86, -0.51, 0.51, 0.86);
+  mat2 invRot2 = mat2(0.62, 0.78, -0.78, 0.62);
+  vec2 mUv1 = rot1 * (vWorldPos.xz * 0.14) + vec2(uTime * 0.011, -uTime * 0.008);
+  vec2 mUv2 = rot2 * (vWorldPos.xz * 0.27) - vec2(uTime * 0.009, uTime * 0.014);
+  const float capEps = 0.0045;
+  vec2 g1 = vec2(
+    texture2D(tNoiseAtlas, mUv1 + vec2(capEps, 0.0)).b - texture2D(tNoiseAtlas, mUv1 - vec2(capEps, 0.0)).b,
+    texture2D(tNoiseAtlas, mUv1 + vec2(0.0, capEps)).b - texture2D(tNoiseAtlas, mUv1 - vec2(0.0, capEps)).b
+  );
+  vec2 g2 = vec2(
+    texture2D(tNoiseAtlas, mUv2 + vec2(capEps, 0.0)).a - texture2D(tNoiseAtlas, mUv2 - vec2(capEps, 0.0)).a,
+    texture2D(tNoiseAtlas, mUv2 + vec2(0.0, capEps)).a - texture2D(tNoiseAtlas, mUv2 - vec2(0.0, capEps)).a
+  );
+  vec2 capGrad = (invRot1 * g1) * 0.085 + (invRot2 * g2) * 0.050;
 
-  float shoreQuiet = smoothstep(0.02, 0.22, shoreDist) * edgeSmooth;
+  float shoreQuiet = mix(0.32, 1.0, smoothstep(0.02, 0.22, shoreDist)) * edgeSmooth;
   vec3 N = normalize(vec3(
-    -(dHdx * uNormalStrength + (n1x + n2x) * 0.042 * shoreQuiet),
+    -(dHdx * uNormalStrength + capGrad.x * shoreQuiet),
     1.0,
-    -(dHdz * uNormalStrength + (n1z + n2z) * 0.042 * shoreQuiet)
+    -(dHdz * uNormalStrength + capGrad.y * shoreQuiet)
   ));
 
   vec3 V = normalize(uCameraPos - vWorldPos);
@@ -117,14 +127,15 @@ void main() {
   float cosTheta = clamp(dot(N, V), 0.0, 1.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
 
-  // Orbit-invariant 3D-projected refraction with chromatic aberration
+  // Orbit-invariant 3D-projected refraction with clean stone-contact fallback & chromatic aberration
   vec2 screenUv = (vClipPos.xy / vClipPos.w) * 0.5 + 0.5;
-  float depthAtten = smoothstep(0.015, 0.30, waterDepth);
+  float depthAtten = smoothstep(0.012, 0.26, waterDepth) * smoothstep(0.06, 0.35, mask);
   vec3 refractShiftWorld = vec3(N.x, 0.0, N.z) * (uRefractionStrength * depthAtten);
+  float chromaSpan = 0.13 * depthAtten;
 
-  vec4 clipR = uViewProj * vec4(vWorldPos + refractShiftWorld * 1.12, 1.0);
-  vec4 clipG = uViewProj * vec4(vWorldPos + refractShiftWorld * 1.00, 1.0);
-  vec4 clipB = uViewProj * vec4(vWorldPos + refractShiftWorld * 0.88, 1.0);
+  vec4 clipR = uViewProj * vec4(vWorldPos + refractShiftWorld * (1.0 + chromaSpan), 1.0);
+  vec4 clipG = uViewProj * vec4(vWorldPos + refractShiftWorld, 1.0);
+  vec4 clipB = uViewProj * vec4(vWorldPos + refractShiftWorld * (1.0 - chromaSpan), 1.0);
 
   vec2 uvR = clamp((clipR.xy / clipR.w) * 0.5 + 0.5, 0.002, 0.998);
   vec2 uvG = clamp((clipG.xy / clipG.w) * 0.5 + 0.5, 0.002, 0.998);
@@ -135,24 +146,42 @@ void main() {
   vec4 sB = texture2D(tRefraction, uvB);
   vec4 sBase = texture2D(tRefraction, clamp(screenUv, 0.002, 0.998));
 
+  float density = clamp(uWaterDensity, 0.0, 1.0);
+  float wettedMask = smoothstep(0.03, 0.22, mask);
+  float depthBlend = exp(-waterDepth * 1.18) * mix(1.0, 0.56, density);
+  vec3 waterBodyTint = mix(uDeepWaterColor, uShallowWaterColor, depthBlend);
+  vec3 fallbackRefract = sBase.a > 0.5 ? sBase.rgb : waterBodyTint;
+
   vec3 refractedColor = vec3(
-    sR.a > 0.5 ? sR.r : sBase.r,
-    sG.a > 0.5 ? sG.g : sBase.g,
-    sB.a > 0.5 ? sB.b : sBase.b
+    sR.a > 0.5 ? sR.r : fallbackRefract.r,
+    sG.a > 0.5 ? sG.g : fallbackRefract.g,
+    sB.a > 0.5 ? sB.b : fallbackRefract.b
   );
 
-  // Crystal-clear spring Beer-Lambert light absorption controlled by water density & clarity
+  // Crystal-clear spring Beer-Lambert light absorption + full-basin density response
   float viewSlope = max(V.y, 0.25);
-  float opticalPath = waterDepth / mix(1.0, viewSlope, 0.35);
-  float densityMul = mix(0.10, 1.38, clamp(uWaterDensity, 0.0, 1.0));
-  vec3 sigma = vec3(0.36, 0.10, 0.14) * densityMul;
+  float trueOpticalDepth = waterDepth / mix(1.0, viewSlope, 0.35);
+  float baseOptical = mix(0.24, 1.08, density) * wettedMask;
+  float opticalPath = trueOpticalDepth * mix(0.86, 1.14, density) + baseOptical;
+
+  float densityMul = mix(0.12, 1.82, density);
+  vec3 sigma = vec3(0.50, 0.19, 0.24) * densityMul;
   vec3 transmittance = exp(-sigma * opticalPath);
-  vec3 waterBodyTint = mix(uDeepWaterColor, uShallowWaterColor, exp(-waterDepth * 1.35));
-  vec3 underwater = mix(waterBodyTint, refractedColor, transmittance);
+
+  float scatterLift = smoothstep(0.05, 0.85, density) * 0.14 * wettedMask;
+  vec3 volumeTint = waterBodyTint * (1.0 + uSunColor * 0.16) + uShallowWaterColor * scatterLift;
+  vec3 underwater = mix(volumeTint, refractedColor, transmittance);
+
+  float basinDensityMix = density * 0.26 * wettedMask;
+  underwater = mix(underwater, volumeTint, basinDensityMix);
+
+  // Subtle stone/shore contact occlusion along the shallow meniscus
+  float contactAo = mix(0.86, 1.0, smoothstep(0.006, 0.095, waterDepth));
+  underwater *= contactAo;
 
   // Subtle crystalline sunbeam shafts without milky haze
   vec3 refractedRay = refract(-V, N, 0.75);
-  float maxTrace = min(opticalPath, 1.75);
+  float maxTrace = min(trueOpticalDepth, 1.75);
   float rayAccum = 0.0;
   float dither = hash21(gl_FragCoord.xy);
   const int MAX_GOD_STEPS = 5;
@@ -189,32 +218,33 @@ void main() {
   vec3 planarSample = texture2D(tReflection, clamp(planarUv, 0.002, 0.998)).rgb;
   vec3 envColor = mix(cubeEnv, planarSample, planarValid * 0.88);
 
-  // Direct HDR solar specular highlights (selective bloom targets glints > 0.90)
+  // Direct HDR solar/lunar specular highlights + subtle sky grazing glint
+  float nightEst = max(clamp(uNightFactor, 0.0, 1.0), smoothstep(0.02, 0.22, uSunColor.b - uSunColor.r));
   vec3 H = normalize(L + V);
   float ndoth = max(dot(N, H), 0.0);
-  float specSharp = pow(ndoth, 420.0) * 4.0;
-  float specSheen = pow(ndoth, 52.0) * 0.18;
-  vec3 specular = uSunColor * (specSharp + specSheen) * edgeSmooth;
+  float microFacet = 0.72 + 0.58 * clamp((g1.x + g2.x) * 4.0 + (g1.y - g2.y) * 4.0 + 0.5, 0.0, 1.0);
+  float specSharp = pow(ndoth, 480.0) * mix(4.2, 2.6, nightEst) * microFacet;
+  float specSheen = pow(ndoth, 64.0) * mix(0.20, 0.13, nightEst);
+  vec3 skyGlint = cubeEnv * (0.035 + 0.075 * pow(1.0 - cosTheta, 3.0)) * (1.0 - planarValid * 0.45);
+  vec3 specular = uSunColor * (specSharp + specSheen) * edgeSmooth + skyGlint * edgeSmooth;
 
   float reflFactor = clamp(fresnel * 1.05, 0.0, 0.88);
   vec3 finalColor = mix(underwater, envColor, reflFactor) + specular;
 
-  // Fast LUT-backed procedural foam on steep wave crests and tight stone/shoreline contacts
+  // Delicate lacy Voronoi/LUT foam on steep wave crests and shoreline/stone contacts
   float gradMag = length(vec2(dHdx, dHdz));
-  float crestFoam = smoothstep(0.024, 0.075, abs(hC)) * 0.38 + smoothstep(0.22, 0.56, gradMag) * 0.72;
-  float contactZone = (1.0 - smoothstep(0.008, 0.072, waterDepth)) * smoothstep(0.12, 0.65, mask);
-  float contactFoam = contactZone * (0.08 + 1.85 * gradMag);
-  float foamNoise = texture2D(tNoiseAtlas, vWorldPos.xz * 0.85 + vec2(uTime * 0.015, -uTime * 0.012)).b;
-  float foamMicro = texture2D(tNoiseAtlas, vWorldPos.xz * 2.10 - vec2(uTime * 0.022, uTime * 0.018)).a;
-  float foamMask = clamp(
-    (crestFoam * 0.56 + contactFoam * 0.50) * smoothstep(0.46, 0.82, foamNoise * 0.68 + foamMicro * 0.32),
-    0.0,
-    0.58
-  );
-  vec3 foamColor = mix(vec3(0.84, 0.90, 0.89), uSunColor * 0.92 + 0.08, 0.55);
+  float crestFoam = smoothstep(0.022, 0.072, abs(hC)) * 0.36 + smoothstep(0.20, 0.54, gradMag) * 0.70;
+  float contactZone = (1.0 - smoothstep(0.005, 0.068, waterDepth)) * smoothstep(0.10, 0.55, mask);
+  float contactFoam = contactZone * (0.09 + 1.80 * gradMag);
+  float foamPatch = texture2D(tNoiseAtlas, vWorldPos.xz * 0.72 + vec2(uTime * 0.012, -uTime * 0.010)).b;
+  float foamWeb = texture2D(tNoiseAtlas, vWorldPos.xz * 1.48 - vec2(uTime * 0.016, uTime * 0.014)).r;
+  float foamBubble = texture2D(tNoiseAtlas, vWorldPos.xz * 2.85 + vec2(uTime * 0.021, uTime * 0.017)).a;
+  float lacyPattern = smoothstep(0.32, 0.76, foamWeb * 0.46 + foamPatch * 0.34 + foamBubble * 0.24);
+  float foamMask = clamp((crestFoam * 0.54 + contactFoam * 0.52) * lacyPattern, 0.0, 0.56);
+  vec3 foamColor = mix(envColor * 0.45 + vec3(0.45, 0.50, 0.50), uSunColor * 0.90 + vec3(0.10), 0.50) * mix(1.0, 0.55, nightEst);
   finalColor = mix(finalColor, foamColor, foamMask);
 
-  float edgeAlpha = smoothstep(0.005, 0.075, waterDepth) * smoothstep(0.08, 0.45, mask);
+  float edgeAlpha = smoothstep(0.001, 0.025, waterDepth) * smoothstep(0.03, 0.20, mask);
 
   gl_FragColor = vec4(finalColor, edgeAlpha);
   #include <tonemapping_fragment>
